@@ -83,7 +83,7 @@ class CoinsnapForm extends PaymentOffsiteForm {
                     $walletMessage
                 )->getData();
             } catch (\Throwable $e) {
-                \Drupal::logger('commerce_payment')->error('Coinsnap: invoice creation failed for order @id (status @status)', ['@id' => $order_id, '@status' => (int) $e->getCode()]);
+                \Drupal::logger('commerce_payment')->error('Coinsnap: invoice creation failed for order @id (status @status): @reason', ['@id' => $order_id, '@status' => (int) $e->getCode(), '@reason' => \Drupal\drupalcommerce_coinsnap\Webhook\ApiReason::of($e) ?: '-']);
                 $invoiceData = [];
             }
 

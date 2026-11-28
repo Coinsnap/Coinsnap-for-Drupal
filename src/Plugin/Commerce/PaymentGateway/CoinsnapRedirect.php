@@ -22,6 +22,7 @@ use Drupal\Core\Url;
 use Drupal\drupalcommerce_coinsnap\Webhook\InvoiceDecision;
 use Drupal\drupalcommerce_coinsnap\Webhook\Signature;
 use Drupal\drupalcommerce_coinsnap\Webhook\BtcpayKeyCheck;
+use Drupal\drupalcommerce_coinsnap\Webhook\ApiReason;
 use Symfony\Component\HttpFoundation\Response;
 use Drupal\commerce_payment\Exception\PaymentGatewayException;
 
@@ -305,7 +306,9 @@ class CoinsnapRedirect extends OffsitePaymentGatewayBase {
                 $webhookExists = $this->webhookExists($api_url, $api_key, $store_id, $values['provider'], $webhookUrl);
             } catch (\Throwable $e) {
                 // An API error is not "no webhook": registering now would replace a working secret.
-                $form_state->setErrorByName('api_key', $values['provider'] . ': the server could not be reached. Please check the Store ID and API key and try again.');
+                $reason = ApiReason::of($e);
+                \Drupal::logger('commerce_payment')->error('Coinsnap: webhooks could not be checked (status @status): @reason', ['@status' => (int) $e->getCode(), '@reason' => $reason !== '' ? $reason : '-']);
+                $form_state->setErrorByName('api_key', $this->withApiReason($values['provider'] . ': the server could not be reached. Please check the Store ID and API key and try again.', $reason));
                 return;
             }
             if (! $webhookExists) {
@@ -320,7 +323,7 @@ class CoinsnapRedirect extends OffsitePaymentGatewayBase {
                     }
                     else {
                         $errorMessage = $values['provider']. ": unable to Set Webhook on $api_url. Check Store ID and API Key";
-                        $form_state->setErrorByName('api_key', $errorMessage);
+                        $form_state->setErrorByName('api_key', $this->withApiReason($errorMessage, $this->webhookRefusal));
                     }
             }
         }
@@ -808,14 +811,24 @@ class CoinsnapRedirect extends OffsitePaymentGatewayBase {
         $this->staleWebhookIds = [];
     }
 
+    // The server's reason for refusing the last webhook registration, shown on the settings form only.
+    private string $webhookRefusal = '';
+
+    // Admin form only: the message with the server's own reason after it. Escaped by t().
+    private function withApiReason(string $message, string $reason) {
+        return $reason === '' ? $message : $this->t('@message The server answered: @reason', ['@message' => $message, '@reason' => $reason]);
+    }
+
     public function registerWebhook(string $apiUrl, string $apiKey, string $storeId, string $provider, string $webhookUrl){
+        $this->webhookRefusal = '';
         try {
             $whClient = new \Coinsnap\Client\Webhook($apiUrl, $apiKey);
             $webhook_events = ($provider === 'btcpay')? self::BTCPAY_WEBHOOK_EVENTS : self::COINSNAP_WEBHOOK_EVENTS;
             $webhook = $whClient->createWebhook($storeId, $webhookUrl, $webhook_events, null)->getData();
         }
         catch (\Throwable $e) {
-            \Drupal::logger('commerce_payment')->error('Coinsnap: webhook could not be registered (status @status)', ['@status' => (int) $e->getCode()]);
+            $this->webhookRefusal = ApiReason::of($e);
+            \Drupal::logger('commerce_payment')->error('Coinsnap: webhook could not be registered (status @status): @reason', ['@status' => (int) $e->getCode(), '@reason' => $this->webhookRefusal !== '' ? $this->webhookRefusal : '-']);
             return false;
         }
         if (empty($webhook['id']) || empty($webhook['secret'])) {
