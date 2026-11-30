@@ -50,6 +50,9 @@ foreach (['coinsnap', 'btcpay'] as $provider) {
             'provider' => $provider, 'store_id' => 'CS-STORE-1', 'api_key' => 'k1', 'btcpay_server_url' => 'http://127.0.0.1:8099',
             'btcpay_store_id' => 'BTC-STORE-1', 'btcpay_api_key' => 'k2', 'autoredirect' => 1, 'returnurl' => '', 'webhook_base_url' => 'https://shop.example', 'discount_enabled' => 0,
             'discount_type' => 'fixed', 'discount_amount' => 0, 'discount_amount_limit' => 0, 'discount_percentage' => 0, 'mode' => 'live',
+            // Payments start only on a gateway that holds its webhook.
+            'webhook' => json_encode(['id' => 'WH-1', 'secret' => 's', 'url' => 'https://shop.example/payment/notify/x']),
+            'btcpay_webhook' => json_encode(['id' => 'WH-2', 'secret' => 's', 'url' => 'https://shop.example/payment/notify/x']),
         ]]);
     $gw->save();
 

@@ -6,3 +6,47 @@ function drupalcommerce_coinsnap_page_attachments(array &$attachments) {
     }
 }
 
+/**
+ * Implements hook_ENTITY_TYPE_insert() for commerce_payment_gateway.
+ */
+function drupalcommerce_coinsnap_commerce_payment_gateway_insert($gateway) {
+    _drupalcommerce_coinsnap_connect_webhook($gateway);
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_update() for commerce_payment_gateway.
+ */
+function drupalcommerce_coinsnap_commerce_payment_gateway_update($gateway) {
+    _drupalcommerce_coinsnap_connect_webhook($gateway);
+}
+
+// Registers the webhook once the gateway is saved: the payment server checks that the webhook URL answers, and
+// /payment/notify/{gateway} answers only for a saved gateway. A failure keeps the gateway and tells the merchant.
+function _drupalcommerce_coinsnap_connect_webhook($gateway) {
+    static $busy = FALSE;
+    if ($busy || \Drupal::isConfigSyncing() || $gateway->getPluginId() !== 'coinsnap') {
+        return;
+    }
+    $busy = TRUE;
+    try {
+        $plugin = $gateway->getPlugin();
+        $result = $plugin->connectWebhook((string) $gateway->id());
+        if ($result['changed']) {
+            $gateway->setPluginConfiguration($plugin->getConfiguration());
+            $gateway->save();
+        }
+        if (!$result['connected']) {
+            // No "is connected" message next to this one.
+            \Drupal::messenger()->deleteByType('status');
+            \Drupal::messenger()->addError($result['reason'] !== ''
+                ? t('The settings are saved, but the webhook is not connected: @reason Payments with this gateway are refused until it is connected. Save the gateway again to retry.', ['@reason' => $result['reason']])
+                : t('The settings are saved, but the webhook is not connected. Payments with this gateway are refused until it is connected. Save the gateway again to retry.'));
+        }
+    }
+    catch (\Throwable $e) {
+        \Drupal::logger('commerce_payment')->error('Coinsnap: the webhook could not be connected after saving the gateway.');
+    }
+    finally {
+        $busy = FALSE;
+    }
+}
