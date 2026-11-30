@@ -74,6 +74,11 @@ class CoinsnapRedirect extends OffsitePaymentGatewayBase {
         // Hidden, not removed: the parent's submit reads the value.
         $form['mode']['#access'] = FALSE;
 
+        if ((string) $this->getStoreId() !== '' && !$this->webhookConnected()) {
+            $form['webhook_status'] = ['#type' => 'item', '#weight' => -100,
+                '#markup' => $this->t('The webhook is not connected: payments with this gateway are refused. Save this form to connect it.')];
+        }
+
         $provider = !empty($this->configuration['provider']) ? $this->configuration['provider'] : 'coinsnap';
         $store_id = !empty($this->configuration['store_id']) ? $this->configuration['store_id'] : '';
         $api_key = !empty($this->configuration['api_key']) ? $this->configuration['api_key'] : '';
@@ -303,29 +308,16 @@ class CoinsnapRedirect extends OffsitePaymentGatewayBase {
             $webhookUrl = $this->getWebhookUrl($baseUrl, $gatewayId);
 
             try {
-                $webhookExists = $this->webhookExists($api_url, $api_key, $store_id, $values['provider'], $webhookUrl);
+                $this->webhookExists($api_url, $api_key, $store_id, $values['provider'], $webhookUrl);
             } catch (\Throwable $e) {
-                // An API error is not "no webhook": registering now would replace a working secret.
+                // The Store ID or API key is wrong, or the server is down: nothing is saved.
                 $reason = ApiReason::of($e);
                 \Drupal::logger('commerce_payment')->error('Coinsnap: webhooks could not be checked (status @status): @reason', ['@status' => (int) $e->getCode(), '@reason' => $reason !== '' ? $reason : '-']);
                 $form_state->setErrorByName('api_key', $this->withApiReason($values['provider'] . ': the server could not be reached. Please check the Store ID and API key and try again.', $reason));
                 return;
             }
-            if (! $webhookExists) {
-                    if ($webhook_data = $this->registerWebhook($api_url, $api_key, $store_id, $values['provider'], $webhookUrl)) {
-                        $this->deleteStaleWebhooks($api_url, $api_key, $store_id, (string) $webhook_data['id']);
-                        if($values['provider'] === 'btcpay'){
-                            $form_state->set('btcpay_webhook',json_encode($webhook_data));
-                        }
-                        else {
-                            $form_state->set('webhook',json_encode($webhook_data));
-                        }
-                    }
-                    else {
-                        $errorMessage = $values['provider']. ": unable to Set Webhook on $api_url. Check Store ID and API Key";
-                        $form_state->setErrorByName('api_key', $this->withApiReason($errorMessage, $this->webhookRefusal));
-                    }
-            }
+            // The webhook itself is registered after the gateway is saved (connectWebhook()): the API first checks
+            // that the webhook URL answers, and this gateway's URL does not exist before the first save.
         }
     }
 
@@ -360,13 +352,6 @@ class CoinsnapRedirect extends OffsitePaymentGatewayBase {
             $this->configuration['discount_amount'] = $values['discount_amount'];
             $this->configuration['discount_amount_limit'] = $values['discount_amount_limit'];
             $this->configuration['discount_percentage'] = $values['discount_percentage'];
-            
-            if(!empty($form_state->get('webhook'))){
-                $this->configuration['webhook'] = $form_state->get('webhook');
-            }
-            if(!empty($form_state->get('btcpay_webhook'))){
-                $this->configuration['btcpay_webhook'] = $form_state->get('btcpay_webhook');
-            }
             
             $api_url = ($values['provider'] === 'btcpay')? $values['btcpay_server_url'] : COINSNAP_SERVER_URL;
             $api_key = ($values['provider'] === 'btcpay')? $values['btcpay_api_key'] : $values['api_key'];
@@ -809,6 +794,45 @@ class CoinsnapRedirect extends OffsitePaymentGatewayBase {
             }
         }
         $this->staleWebhookIds = [];
+    }
+
+    // True when this configuration holds the webhook (and its secret) of the provider in use. Stored state only, no API call.
+    public function webhookConnected(): bool {
+        $stored = json_decode((string) ($this->configuration[$this->getProvider() === 'btcpay' ? 'btcpay_webhook' : 'webhook'] ?? ''), true);
+        return is_array($stored) && !empty($stored['id']) && !empty($stored['secret']);
+    }
+
+    // Called once the gateway is saved, when its webhook URL exists: makes sure the store has this gateway's webhook
+    // and the configuration holds its secret. Returns whether the configuration changed (the caller saves it), whether
+    // the webhook is connected, and the server's reason when it is not.
+    public function connectWebhook(string $gatewayId): array {
+        $provider = $this->getProvider();
+        $key = $provider === 'btcpay' ? 'btcpay_webhook' : 'webhook';
+        $baseUrl = self::normalizeBaseUrl((string) ($this->configuration['webhook_base_url'] ?? ''));
+        if ($baseUrl === null || (string) $this->getStoreId() === '' || (string) $this->getApiKey() === '') {
+            return ['changed' => false, 'connected' => $this->webhookConnected(), 'reason' => ''];
+        }
+        $webhookUrl = $this->getWebhookUrl($baseUrl, $gatewayId);
+        try {
+            if ($this->webhookExists((string) $this->getApiUrl(), (string) $this->getApiKey(), (string) $this->getStoreId(), $provider, $webhookUrl)) {
+                return ['changed' => false, 'connected' => true, 'reason' => ''];
+            }
+        } catch (\Throwable $e) {
+            // An API error is not "no webhook": the stored webhook and its secret stay as they are.
+            $reason = ApiReason::of($e);
+            \Drupal::logger('commerce_payment')->error('Coinsnap: webhooks could not be checked (status @status): @reason', ['@status' => (int) $e->getCode(), '@reason' => $reason !== '' ? $reason : '-']);
+            return ['changed' => false, 'connected' => $this->webhookConnected(), 'reason' => $reason];
+        }
+        $webhook = $this->registerWebhook((string) $this->getApiUrl(), (string) $this->getApiKey(), (string) $this->getStoreId(), $provider, $webhookUrl);
+        if ($webhook) {
+            $this->deleteStaleWebhooks((string) $this->getApiUrl(), (string) $this->getApiKey(), (string) $this->getStoreId(), (string) $webhook['id']);
+            $this->configuration[$key] = json_encode($webhook);
+            return ['changed' => true, 'connected' => true, 'reason' => ''];
+        }
+        // The server has no webhook of ours for this store and address, so a stored one is of no use any more.
+        $changed = (string) ($this->configuration[$key] ?? '') !== '';
+        $this->configuration[$key] = '';
+        return ['changed' => $changed, 'connected' => false, 'reason' => $this->webhookRefusal];
     }
 
     // The server's reason for refusing the last webhook registration, shown on the settings form only.

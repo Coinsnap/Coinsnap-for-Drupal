@@ -19,6 +19,11 @@ class CoinsnapForm extends PaymentOffsiteForm {
         $payment = $this->entity;
         $paymentGatewayPlugin = $payment->getPaymentGateway()->getPlugin();				
         $order = $payment->getOrder();						
+        // Without the webhook the shop is never told about the payment: no invoice is created.
+        if (!$paymentGatewayPlugin->webhookConnected()) {
+            \Drupal::logger('commerce_payment')->error('Coinsnap: payment refused, the webhook is not connected. Save the payment gateway to connect it.');
+            throw new PaymentGatewayException('The payment could not be started. Please try again later.');
+        }
 	$order_id = $payment->getOrderID();
         $address = $order->getBillingProfile()->get('address')->first();
         
