@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1 (2026-12-01)
+
+- Fix: A payment gateway for a new Coinsnap store (one with no webhook yet) could not be saved: the form answered "the server could not be reached" and the webhook was never registered. The form now checks only the Store ID and API key, and the webhook is registered right after the gateway is saved.
+- Fix: If the webhook cannot be registered, the gateway stays saved and the settings page says that the webhook is not connected and why the payment server refused it (for example: the site address is not HTTPS, it cannot be reached, the store's webhook limit is reached). Saving the gateway again retries. The reason is also written to the Drupal log.
+- Fix: A gateway whose webhook is not connected starts no payment: the buyer sees the "could not be started" message and no invoice is created. Gateways that already have their webhook work as before.
+- Fix: Coinsnap payments no longer need the CoinGecko exchange rate service. Before, the buyer got "Invoice request error: ratesListError" and no payment page while that service was down or rate-limited. The rates are now loaded for BTCPay Server only.
+- Fix: A Coinsnap gateway can be saved without filling in the BTCPay Server fields, and a BTCPay Server gateway without a Coinsnap Store ID.
+- Fix: The module works on PHP 7.4 (Drupal 9) again: webhooks and the return page no longer stop with a parse error, and BTCPay Server checkout no longer shows "API connection is not established".
+- Update: Invoices now carry the order details (billing address, line items with SKUs, totals, promotions and coupons, store, language, link to the order in the administration), so the merchant sees in Coinsnap or BTCPay Server what was bought and by whom.
+
 ## 1.2.0
 
 - Security: Webhooks are verified with the timestamped `X-Coinsnap-Signature` header (Coinsnap) or `BTCPay-Sig` (BTCPay Server), with a timing-safe comparison. A missing webhook secret rejects every webhook.
