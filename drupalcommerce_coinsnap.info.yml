@@ -7,7 +7,7 @@ dependencies:
   - commerce_order
 
 # information about project
-version: "8.x-10.x-2.0.8"
+version: "1.2.1"
 core: "8.x"
 core_version_requirement: ^8 || ^9 || ^10
 project: 'drupalcommerce_coinsnap'
