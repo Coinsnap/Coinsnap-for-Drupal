@@ -2,7 +2,7 @@
 namespace Drupal\drupalcommerce_coinsnap\Plugin\Commerce\PaymentGateway;
 require_once __DIR__ . '/../../../Coinsnap/library/loader.php';
 
-if(!defined('COINSNAP_DRUPAL_VERSION')){ define( 'COINSNAP_DRUPAL_VERSION', '1.2.0' ); }
+if(!defined('COINSNAP_DRUPAL_VERSION')){ define( 'COINSNAP_DRUPAL_VERSION', '1.2.1' ); }
 if(!defined('COINSNAP_DRUPAL_REFERRAL_CODE')){ define( 'COINSNAP_DRUPAL_REFERRAL_CODE', 'D17823' ); }
 if(!defined('COINSNAP_CURRENCIES')){ define( 'COINSNAP_CURRENCIES', array("EUR","USD","SATS","BTC","CAD","JPY","GBP","CHF","RUB") ); }
 if(!defined('COINSNAP_SERVER_URL')){ define( 'COINSNAP_SERVER_URL', 'https://app.coinsnap.io' );}
